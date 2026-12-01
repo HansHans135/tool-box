@@ -88,7 +88,6 @@
             <div class="border border-gray-200 rounded-xl p-6">
                 <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">完整資料 (JSON)</h3>
                 <pre id="result-raw" class="bg-gray-50 p-4 rounded-lg overflow-x-auto text-xs font-mono whitespace-pre-wrap">查詢結果將顯示在這裡</pre>
-                <p id="r-source" class="text-xs text-gray-400 mt-3"></p>
             </div>
         </div>
 
@@ -108,16 +107,13 @@
                 <button onclick="loadExample('github.com')" class="px-4 py-2 border border-gray-200 rounded-lg hover:border-black transition-all text-sm">github.com</button>
             </div>
             <p class="text-xs text-gray-400 mt-6">
-                資料來源：<a href="https://ip-api.com/" target="_blank" rel="noopener" class="underline hover:text-black">ip-api.com</a>。
-                ip-api.com 免費版僅提供 HTTP，若本頁以 HTTPS 開啟導致瀏覽器阻擋，會自動改用 <a href="https://ipwho.is/" target="_blank" rel="noopener" class="underline hover:text-black">ipwho.is</a> 查詢。
+                資料來源：<a href="https://ipwho.is/" target="_blank" rel="noopener" class="underline hover:text-black">ipwho.is</a>，支援 IPv4 與 IPv6。
             </p>
         </div>
 
     </main>
 
     <script>
-        const IP_API_FIELDS = "status,message,continent,continentCode,country,countryCode,region,regionName,city,district,zip,lat,lon,timezone,offset,currency,isp,org,as,asname,reverse,mobile,proxy,hosting,query";
-
         let lastRaw = null;
 
         function isIP(str) {
@@ -158,31 +154,16 @@
         }
 
         async function queryIP(target) {
-            // 1) ip-api.com (free tier is HTTP only)
-            try {
-                const url = `http://ip-api.com/json/${encodeURIComponent(target)}?fields=${IP_API_FIELDS}&lang=zh-CN`;
-                const res = await fetch(url);
-                const data = await res.json();
-                if (data.status === "fail") {
-                    throw Object.assign(new Error(translateError(data.message)), { fromApi: true });
-                }
-                return { source: "ip-api.com", raw: data, info: normalizeIpApi(data) };
-            } catch (err) {
-                if (err.fromApi) throw err;
-                console.warn("ip-api.com 無法使用，改用 ipwho.is：", err);
-            }
-
-            // 2) Fallback: ipwho.is (HTTPS)
             let ip = target;
             if (target && !isIP(target)) {
                 ip = await resolveDomain(target);
             }
-            const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}?lang=zh-CN`);
+            const res = await fetch(`https://ipwho.is/${encodeURI(ip)}?lang=zh-CN`);
             const data = await res.json();
             if (data.success === false) {
                 throw new Error(translateError(data.message));
             }
-            return { source: "ipwho.is", raw: data, info: normalizeIpWho(data) };
+            return { raw: data, info: normalizeIpWho(data) };
         }
 
         async function resolveDomain(domain) {
@@ -199,47 +180,10 @@
 
         function translateError(msg) {
             const map = {
-                "private range": "這是私有 IP 位址，無法查詢地理資訊",
-                "reserved range": "這是保留 IP 位址，無法查詢地理資訊",
-                "invalid query": "無效的 IP 或域名",
                 "Invalid IP address": "無效的 IP 位址",
                 "Reserved range": "這是保留 IP 位址，無法查詢地理資訊",
             };
             return map[msg] || msg || "未知錯誤";
-        }
-
-        function formatOffset(seconds) {
-            if (typeof seconds !== "number") return null;
-            const sign = seconds >= 0 ? "+" : "-";
-            const abs = Math.abs(seconds);
-            const h = String(Math.floor(abs / 3600)).padStart(2, "0");
-            const m = String(Math.floor((abs % 3600) / 60)).padStart(2, "0");
-            return `UTC${sign}${h}:${m}`;
-        }
-
-        function normalizeIpApi(d) {
-            return {
-                ip: d.query,
-                continent: d.continent && `${d.continent} (${d.continentCode})`,
-                country: d.country && `${d.country} (${d.countryCode})`,
-                countryCode: d.countryCode,
-                region: d.regionName && `${d.regionName}${d.region ? ` (${d.region})` : ""}`,
-                city: d.city,
-                district: d.district,
-                zip: d.zip,
-                lat: d.lat,
-                lon: d.lon,
-                timezone: d.timezone && `${d.timezone} (${formatOffset(d.offset)})`,
-                currency: d.currency,
-                isp: d.isp,
-                org: d.org,
-                as: d.as,
-                asname: d.asname,
-                reverse: d.reverse,
-                mobile: d.mobile,
-                proxy: d.proxy,
-                hosting: d.hosting,
-            };
         }
 
         function normalizeIpWho(d) {
@@ -247,6 +191,7 @@
             const tz = d.timezone || {};
             return {
                 ip: d.ip,
+                type: d.type,
                 continent: d.continent && `${d.continent} (${d.continent_code})`,
                 country: d.country && `${d.country} (${d.country_code})`,
                 countryCode: d.country_code,
@@ -292,7 +237,7 @@
             return span;
         }
 
-        function displayResult({ source, raw, info }) {
+        function displayResult({ raw, info }) {
             lastRaw = raw;
             document.getElementById("results").classList.remove("hidden");
 
@@ -303,32 +248,23 @@
 
             const tags = document.getElementById("r-tags");
             tags.replaceChildren();
-            if (typeof info.mobile === "boolean") {
-                tags.append(
-                    makeTag(info.mobile ? "行動網路" : "非行動網路", info.mobile),
-                    makeTag(info.proxy ? "Proxy / VPN / Tor" : "非 Proxy", info.proxy),
-                    makeTag(info.hosting ? "主機 / 資料中心" : "非資料中心", info.hosting),
-                );
-            }
+            if (info.type) tags.append(makeTag(info.type, true));
 
             fillList("loc-content", [
                 ["洲", info.continent],
                 ["國家", info.country],
                 ["地區", info.region],
                 ["城市", info.city],
-                ["行政區", info.district],
                 ["郵遞區號", info.zip],
                 ["經緯度", (info.lat != null && info.lon != null) ? `${info.lat}, ${info.lon}` : null],
                 ["時區", info.timezone],
-                ["貨幣", info.currency],
             ]);
 
             fillList("net-content", [
                 ["ISP", info.isp],
                 ["組織", info.org],
                 ["AS", info.as],
-                ["AS 名稱", info.asname],
-                ["反向 DNS", info.reverse],
+                ["網域", info.asname],
             ]);
 
             const mapBox = document.getElementById("map-box");
@@ -345,7 +281,6 @@
             }
 
             document.getElementById("result-raw").textContent = JSON.stringify(raw, null, 2);
-            document.getElementById("r-source").textContent = `資料來源：${source}`;
         }
 
         function showError(message) {
