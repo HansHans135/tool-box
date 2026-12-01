@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IP 資訊查詢 - 實用小工具集</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
+        body { font-family: "Inter", sans-serif; }
+    </style>
+</head>
+<body class="bg-white text-gray-900 min-h-screen antialiased flex flex-col">
+    <nav class="border-b border-gray-100 flex-none">
+        <div class="max-w-7xl mx-auto px-6 lg:px-8">
+            <div class="flex justify-between h-20 items-center">
+                <div class="flex items-center gap-2">
+                    <a href="index.html" class="w-8 h-8 bg-black rounded-lg flex items-center justify-center hover:opacity-80 transition-opacity">
+                        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"/></svg>
+                    </a>
+                    <span class="text-xl font-bold tracking-tight">IP 資訊查詢</span>
+                </div>
+                <button onclick="copyResult(event)" class="text-sm font-semibold border border-gray-200 px-4 py-2 rounded-lg hover:border-black hover:bg-black hover:text-white transition-all">
+                    複製結果
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <main class="max-w-7xl mx-auto px-6 lg:px-8 py-10 w-full flex-grow flex flex-col gap-8">
+
+        <!-- Search Box -->
+        <div class="space-y-4">
+            <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest">IP / 域名查詢</label>
+            <div class="flex flex-col md:flex-row gap-2">
+                <input type="text" id="ip-input" class="flex-grow p-4 bg-gray-50 border-2 border-transparent focus:bg-white focus:border-black outline-none rounded-xl transition-all" placeholder="輸入 IPv4、IPv6 或域名，留空則查詢自己的 IP" onkeypress="if(event.key==='Enter') performLookup()">
+                <button onclick="performLookup()" class="px-8 py-4 bg-black text-white rounded-xl font-semibold hover:opacity-90 transition-all whitespace-nowrap">
+                    查詢
+                </button>
+                <button onclick="lookupSelf()" class="px-8 py-4 border-2 border-gray-200 rounded-xl font-semibold hover:border-black transition-all whitespace-nowrap">
+                    我的 IP
+                </button>
+            </div>
+        </div>
+
+        <!-- Loading State -->
+        <div id="loading" class="hidden text-center py-12">
+            <div class="inline-block w-8 h-8 border-4 border-gray-200 border-t-black rounded-full animate-spin"></div>
+            <p class="mt-4 text-gray-500">查詢中...</p>
+        </div>
+
+        <!-- Results -->
+        <div id="results" class="hidden space-y-6">
+            <!-- Headline -->
+            <div class="border border-gray-200 rounded-xl p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                <div>
+                    <div class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">IP 位址</div>
+                    <div id="r-ip" class="text-3xl font-bold font-mono break-all">-</div>
+                    <div id="r-place" class="text-gray-500 mt-2">-</div>
+                </div>
+                <div id="r-tags" class="flex flex-wrap gap-2"></div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- Location -->
+                <div class="border border-gray-200 rounded-xl p-6">
+                    <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">地理位置</h3>
+                    <dl id="loc-content" class="grid grid-cols-[auto,1fr] gap-x-6 gap-y-2 text-sm"></dl>
+                </div>
+
+                <!-- Network -->
+                <div class="border border-gray-200 rounded-xl p-6">
+                    <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">網路資訊</h3>
+                    <dl id="net-content" class="grid grid-cols-[auto,1fr] gap-x-6 gap-y-2 text-sm"></dl>
+                </div>
+            </div>
+
+            <!-- Map -->
+            <div id="map-box" class="border border-gray-200 rounded-xl p-6">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest">地圖 (概略位置)</h3>
+                    <a id="map-link" href="#" target="_blank" rel="noopener" class="text-sm text-gray-500 hover:text-black underline">在 OpenStreetMap 開啟</a>
+                </div>
+                <iframe id="map-frame" class="w-full h-72 rounded-lg border-0 bg-gray-50" loading="lazy" title="地圖"></iframe>
+            </div>
+
+            <!-- Raw JSON -->
+            <div class="border border-gray-200 rounded-xl p-6">
+                <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">完整資料 (JSON)</h3>
+                <pre id="result-raw" class="bg-gray-50 p-4 rounded-lg overflow-x-auto text-xs font-mono whitespace-pre-wrap">查詢結果將顯示在這裡</pre>
+                <p id="r-source" class="text-xs text-gray-400 mt-3"></p>
+            </div>
+        </div>
+
+        <!-- Error Message -->
+        <div id="error" class="hidden border border-red-200 bg-red-50 rounded-xl p-6">
+            <h3 class="font-bold text-red-900 mb-2">查詢失敗</h3>
+            <p class="text-red-700" id="error-message"></p>
+        </div>
+
+        <!-- Examples -->
+        <div class="pt-8 border-t border-gray-100">
+            <label class="block text-xs font-bold text-gray-400 uppercase tracking-widest mb-4">範例</label>
+            <div class="flex flex-wrap gap-2">
+                <button onclick="loadExample('8.8.8.8')" class="px-4 py-2 border border-gray-200 rounded-lg hover:border-black transition-all text-sm">8.8.8.8</button>
+                <button onclick="loadExample('1.1.1.1')" class="px-4 py-2 border border-gray-200 rounded-lg hover:border-black transition-all text-sm">1.1.1.1</button>
+                <button onclick="loadExample('2001:4860:4860::8888')" class="px-4 py-2 border border-gray-200 rounded-lg hover:border-black transition-all text-sm">2001:4860:4860::8888</button>
+                <button onclick="loadExample('github.com')" class="px-4 py-2 border border-gray-200 rounded-lg hover:border-black transition-all text-sm">github.com</button>
+            </div>
+            <p class="text-xs text-gray-400 mt-6">
+                資料來源：<a href="https://ip-api.com/" target="_blank" rel="noopener" class="underline hover:text-black">ip-api.com</a>。
+                ip-api.com 免費版僅提供 HTTP，若本頁以 HTTPS 開啟導致瀏覽器阻擋，會自動改用 <a href="https://ipwho.is/" target="_blank" rel="noopener" class="underline hover:text-black">ipwho.is</a> 查詢。
+            </p>
+        </div>
+
+    </main>
+
+    <script>
+        const IP_API_FIELDS = "status,message,continent,continentCode,country,countryCode,region,regionName,city,district,zip,lat,lon,timezone,offset,currency,isp,org,as,asname,reverse,mobile,proxy,hosting,query";
+
+        let lastRaw = null;
+
+        function isIP(str) {
+            const v4 = /^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+            return v4.test(str) || (str.includes(":") && /^[0-9a-fA-F:.]+$/.test(str));
+        }
+
+        function cleanInput(value) {
+            let v = value.trim();
+            v = v.replace(/^[a-z]+:\/\//i, "").replace(/\/.*$/, "");
+            // strip brackets/port from [IPv6]:port or host:port (IPv4/domain only)
+            const bracket = v.match(/^\[([^\]]+)\]/);
+            if (bracket) return bracket[1];
+            if ((v.match(/:/g) || []).length === 1) v = v.split(":")[0];
+            return v;
+        }
+
+        function lookupSelf() {
+            document.getElementById("ip-input").value = "";
+            performLookup();
+        }
+
+        async function performLookup() {
+            const target = cleanInput(document.getElementById("ip-input").value);
+
+            document.getElementById("results").classList.add("hidden");
+            document.getElementById("error").classList.add("hidden");
+            document.getElementById("loading").classList.remove("hidden");
+
+            try {
+                const result = await queryIP(target);
+                document.getElementById("loading").classList.add("hidden");
+                displayResult(result);
+            } catch (error) {
+                document.getElementById("loading").classList.add("hidden");
+                showError(error.message);
+            }
+        }
+
+        async function queryIP(target) {
+            // 1) ip-api.com (free tier is HTTP only)
+            try {
+                const url = `http://ip-api.com/json/${encodeURIComponent(target)}?fields=${IP_API_FIELDS}&lang=zh-CN`;
+                const res = await fetch(url);
+                const data = await res.json();
+                if (data.status === "fail") {
+                    throw Object.assign(new Error(translateError(data.message)), { fromApi: true });
+                }
+                return { source: "ip-api.com", raw: data, info: normalizeIpApi(data) };
+            } catch (err) {
+                if (err.fromApi) throw err;
+                console.warn("ip-api.com 無法使用，改用 ipwho.is：", err);
+            }
+
+            // 2) Fallback: ipwho.is (HTTPS)
+            let ip = target;
+            if (target && !isIP(target)) {
+                ip = await resolveDomain(target);
+            }
+            const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}?lang=zh-CN`);
+            const data = await res.json();
+            if (data.success === false) {
+                throw new Error(translateError(data.message));
+            }
+            return { source: "ipwho.is", raw: data, info: normalizeIpWho(data) };
+        }
+
+        async function resolveDomain(domain) {
+            for (const type of ["A", "AAAA"]) {
+                const res = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(domain)}&type=${type}`, {
+                    headers: { "Accept": "application/dns-json" }
+                });
+                const data = await res.json();
+                const rec = (data.Answer || []).find(a => a.type === (type === "A" ? 1 : 28));
+                if (rec) return rec.data;
+            }
+            throw new Error(`無法解析域名：${domain}`);
+        }
+
+        function translateError(msg) {
+            const map = {
+                "private range": "這是私有 IP 位址，無法查詢地理資訊",
+                "reserved range": "這是保留 IP 位址，無法查詢地理資訊",
+                "invalid query": "無效的 IP 或域名",
+                "Invalid IP address": "無效的 IP 位址",
+                "Reserved range": "這是保留 IP 位址，無法查詢地理資訊",
+            };
+            return map[msg] || msg || "未知錯誤";
+        }
+
+        function formatOffset(seconds) {
+            if (typeof seconds !== "number") return null;
+            const sign = seconds >= 0 ? "+" : "-";
+            const abs = Math.abs(seconds);
+            const h = String(Math.floor(abs / 3600)).padStart(2, "0");
+            const m = String(Math.floor((abs % 3600) / 60)).padStart(2, "0");
+            return `UTC${sign}${h}:${m}`;
+        }
+
+        function normalizeIpApi(d) {
+            return {
+                ip: d.query,
+                continent: d.continent && `${d.continent} (${d.continentCode})`,
+                country: d.country && `${d.country} (${d.countryCode})`,
+                countryCode: d.countryCode,
+                region: d.regionName && `${d.regionName}${d.region ? ` (${d.region})` : ""}`,
+                city: d.city,
+                district: d.district,
+                zip: d.zip,
+                lat: d.lat,
+                lon: d.lon,
+                timezone: d.timezone && `${d.timezone} (${formatOffset(d.offset)})`,
+                currency: d.currency,
+                isp: d.isp,
+                org: d.org,
+                as: d.as,
+                asname: d.asname,
+                reverse: d.reverse,
+                mobile: d.mobile,
+                proxy: d.proxy,
+                hosting: d.hosting,
+            };
+        }
+
+        function normalizeIpWho(d) {
+            const c = d.connection || {};
+            const tz = d.timezone || {};
+            return {
+                ip: d.ip,
+                continent: d.continent && `${d.continent} (${d.continent_code})`,
+                country: d.country && `${d.country} (${d.country_code})`,
+                countryCode: d.country_code,
+                region: d.region && `${d.region}${d.region_code ? ` (${d.region_code})` : ""}`,
+                city: d.city,
+                zip: d.postal,
+                lat: d.latitude,
+                lon: d.longitude,
+                timezone: tz.id && `${tz.id} (UTC${tz.utc})`,
+                isp: c.isp,
+                org: c.org,
+                as: c.asn && `AS${c.asn} ${c.org || ""}`.trim(),
+                asname: c.domain,
+            };
+        }
+
+        function flagEmoji(code) {
+            if (!code || code.length !== 2) return "";
+            return String.fromCodePoint(...code.toUpperCase().split("").map(ch => 0x1F1E6 + ch.charCodeAt(0) - 65));
+        }
+
+        function fillList(id, rows) {
+            const dl = document.getElementById(id);
+            dl.replaceChildren();
+            rows.forEach(([label, value]) => {
+                const dt = document.createElement("dt");
+                dt.className = "text-gray-400";
+                dt.textContent = label;
+                const dd = document.createElement("dd");
+                dd.className = "font-mono text-gray-800 break-all";
+                const empty = value === undefined || value === null || value === "";
+                dd.textContent = empty ? "-" : value;
+                if (empty) dd.classList.add("text-gray-300");
+                dl.append(dt, dd);
+            });
+        }
+
+        function makeTag(text, active) {
+            const span = document.createElement("span");
+            span.className = "px-3 py-1 rounded-full text-xs font-semibold border " +
+                (active ? "bg-black text-white border-black" : "text-gray-400 border-gray-200");
+            span.textContent = text;
+            return span;
+        }
+
+        function displayResult({ source, raw, info }) {
+            lastRaw = raw;
+            document.getElementById("results").classList.remove("hidden");
+
+            document.getElementById("r-ip").textContent = info.ip || "-";
+            const place = [info.city, info.region && info.region.replace(/ \(.*\)$/, ""), info.country && info.country.replace(/ \(.*\)$/, "")]
+                .filter(Boolean).join(", ");
+            document.getElementById("r-place").textContent = `${flagEmoji(info.countryCode)} ${place || "未知位置"}`.trim();
+
+            const tags = document.getElementById("r-tags");
+            tags.replaceChildren();
+            if (typeof info.mobile === "boolean") {
+                tags.append(
+                    makeTag(info.mobile ? "行動網路" : "非行動網路", info.mobile),
+                    makeTag(info.proxy ? "Proxy / VPN / Tor" : "非 Proxy", info.proxy),
+                    makeTag(info.hosting ? "主機 / 資料中心" : "非資料中心", info.hosting),
+                );
+            }
+
+            fillList("loc-content", [
+                ["洲", info.continent],
+                ["國家", info.country],
+                ["地區", info.region],
+                ["城市", info.city],
+                ["行政區", info.district],
+                ["郵遞區號", info.zip],
+                ["經緯度", (info.lat != null && info.lon != null) ? `${info.lat}, ${info.lon}` : null],
+                ["時區", info.timezone],
+                ["貨幣", info.currency],
+            ]);
+
+            fillList("net-content", [
+                ["ISP", info.isp],
+                ["組織", info.org],
+                ["AS", info.as],
+                ["AS 名稱", info.asname],
+                ["反向 DNS", info.reverse],
+            ]);
+
+            const mapBox = document.getElementById("map-box");
+            if (typeof info.lat === "number" && typeof info.lon === "number") {
+                const d = 0.05;
+                const bbox = [info.lon - d, info.lat - d, info.lon + d, info.lat + d].join(",");
+                document.getElementById("map-frame").src =
+                    `https://www.openstreetmap.org/export/embed.html?bbox=${bbox}&layer=mapnik&marker=${info.lat},${info.lon}`;
+                document.getElementById("map-link").href =
+                    `https://www.openstreetmap.org/?mlat=${info.lat}&mlon=${info.lon}#map=11/${info.lat}/${info.lon}`;
+                mapBox.classList.remove("hidden");
+            } else {
+                mapBox.classList.add("hidden");
+            }
+
+            document.getElementById("result-raw").textContent = JSON.stringify(raw, null, 2);
+            document.getElementById("r-source").textContent = `資料來源：${source}`;
+        }
+
+        function showError(message) {
+            document.getElementById("error").classList.remove("hidden");
+            document.getElementById("error-message").textContent = message;
+        }
+
+        function loadExample(value) {
+            document.getElementById("ip-input").value = value;
+            performLookup();
+        }
+
+        function copyResult(event) {
+            if (!lastRaw) return;
+            const btn = event.currentTarget;
+            navigator.clipboard.writeText(JSON.stringify(lastRaw, null, 2)).then(() => {
+                const originalText = btn.textContent;
+                btn.textContent = "已複製！";
+                setTimeout(() => btn.textContent = originalText, 2000);
+            });
+        }
+
+        // Support ?ip=xxx in URL, otherwise look up own IP on load
+        const params = new URLSearchParams(location.search);
+        if (params.get("ip")) document.getElementById("ip-input").value = params.get("ip");
+        performLookup();
+    </script>
+</body>
+</html>
